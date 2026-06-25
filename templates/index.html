@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="hero-card">
+    <div class="hero-content">
+        <div class="eyebrow">ComfyUI Remote</div>
+        <h2>Control your ComfyUI workflows from your phone.</h2>
+        <p>Upload API workflows, tweak prompts, queue jobs, view outputs and interrupt generations without opening the full ComfyUI desktop interface.</p>
+
+        <div class="hero-actions">
+            <a class="primary-btn" href="{{ url_for('workflows') }}">▦ Open Workflows</a>
+            <a class="secondary-btn" href="{{ url_for('gallery') }}">▧ View Gallery</a>
+        </div>
+    </div>
+
+    <div class="status-node {% if status.online %}is-online{% else %}is-offline{% endif %}">
+        <div class="node-header">
+            <span class="node-dot"></span>
+            <strong>Backend Status</strong>
+        </div>
+
+        {% if status.online %}
+            <div class="big-status">Online</div>
+        {% else %}
+            <div class="big-status">Offline</div>
+            <p class="muted">{{ status.error }}</p>
+        {% endif %}
+
+        <div class="backend-line">
+            <span>Endpoint</span>
+            <code>{{ status.comfy_url }}</code>
+        </div>
+
+        {% if status.queue %}
+            <div class="queue-grid">
+                <div>
+                    <span>Running</span>
+                    <strong>{{ status.queue.queue_running|length if status.queue.queue_running else 0 }}</strong>
+                </div>
+                <div>
+                    <span>Pending</span>
+                    <strong>{{ status.queue.queue_pending|length if status.queue.queue_pending else 0 }}</strong>
+                </div>
+            </div>
+        {% endif %}
+
+        <form action="{{ url_for('interrupt') }}" method="post">
+            <button class="danger-btn" type="submit">■ Interrupt Job</button>
+        </form>
+    </div>
+</section>
+
+{% if status.system_stats %}
+<section class="dashboard-grid">
+    <div class="metric-node">
+        <div class="metric-title">System</div>
+        <div class="metric-row"><span>OS</span><strong>{{ status.system_stats.system.os }}</strong></div>
+        <div class="metric-row"><span>ComfyUI</span><strong>{{ status.system_stats.system.comfyui_version }}</strong></div>
+        <div class="metric-row"><span>Python</span><strong>{{ status.system_stats.system.python_version.split(' ')[0] }}</strong></div>
+    </div>
+
+    <div class="metric-node">
+        <div class="metric-title">Memory</div>
+        {% set ram_total = (status.system_stats.system.ram_total / 1024 / 1024 / 1024) | round(1) %}
+        {% set ram_free = (status.system_stats.system.ram_free / 1024 / 1024 / 1024) | round(1) %}
+        {% set ram_used = (ram_total - ram_free) | round(1) %}
+        {% set ram_pct = ((ram_used / ram_total) * 100) | round(0) %}
+        <div class="metric-row"><span>Used</span><strong>{{ ram_used }}GB / {{ ram_total }}GB</strong></div>
+        <div class="progress"><span style="width: {{ ram_pct }}%"></span></div>
+    </div>
+
+    {% if status.system_stats.devices %}
+        {% for device in status.system_stats.devices %}
+        <div class="metric-node">
+            <div class="metric-title">GPU</div>
+            {% set vram_total = (device.vram_total / 1024 / 1024 / 1024) | round(1) %}
+            {% set vram_free = (device.vram_free / 1024 / 1024 / 1024) | round(1) %}
+            {% set vram_used = (vram_total - vram_free) | round(1) %}
+            {% set vram_pct = ((vram_used / vram_total) * 100) | round(0) %}
+            <div class="metric-row"><span>Name</span><strong>{{ device.name.replace('cuda:0 ', '').replace(' : cudaMallocAsync', '') }}</strong></div>
+            <div class="metric-row"><span>VRAM</span><strong>{{ vram_used }}GB / {{ vram_total }}GB</strong></div>
+            <div class="progress"><span style="width: {{ vram_pct }}%"></span></div>
+        </div>
+        {% endfor %}
+    {% endif %}
+</section>
+{% endif %}
+
+<section class="quick-grid">
+    <a class="quick-card" href="{{ url_for('workflows') }}">
+        <span>▦</span>
+        <strong>Workflows</strong>
+        <small>Run saved API workflows</small>
+    </a>
+
+    <a class="quick-card" href="{{ url_for('jobs') }}">
+        <span>☷</span>
+        <strong>Jobs</strong>
+        <small>Track queued prompts</small>
+    </a>
+
+    <a class="quick-card" href="{{ url_for('gallery') }}">
+        <span>▧</span>
+        <strong>Gallery</strong>
+        <small>Browse recent outputs</small>
+    </a>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Recent</span>
+            <h2>Latest Jobs</h2>
+        </div>
+        <a class="mini-link" href="{{ url_for('jobs') }}">View all</a>
+    </div>
+
+    {% if jobs %}
+        <div class="job-list">
+        {% for job in jobs %}
+            <a class="node-list-item" href="{{ url_for('job_detail', prompt_id=job.prompt_id) }}">
+                <div class="item-icon">☷</div>
+                <div class="item-main">
+                    <strong>{{ job.workflow }}</strong>
+                    <span>{{ job.prompt_id }}</span>
+                </div>
+                <div class="item-chevron">›</div>
+            </a>
+        {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <div>☁</div>
+            <strong>No jobs yet</strong>
+            <p>Open a workflow and queue your first generation.</p>
+        </div>
+    {% endif %}
+</section>
+
+{% endblock %}

@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Comfy Mobile Hub</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0f19">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+<div class="app-shell">
+    <header class="topbar">
+        <div class="brand-block">
+            <div class="brand-icon">
+                <span>✦</span>
+            </div>
+            <div>
+                <h1>Comfy Mobile Hub</h1>
+                <p>Phone-first ComfyUI controller</p>
+            </div>
+        </div>
+
+        <div class="top-actions">
+            <button class="ghost-pill queue-open-btn" type="button" onclick="openJobQueue()">☷ Queue <span id="queueTopCount">0</span></button>
+            <a class="ghost-pill" href="{{ url_for('index') }}">Open ComfyUI</a>
+        </div>
+    </header>
+
+    <nav class="nav">
+        <a href="{{ url_for('index') }}">⌂ <span>Home</span></a>
+        <a href="{{ url_for('workflows') }}">▦ <span>Workflows</span></a>
+        <a href="{{ url_for('jobs') }}">☷ <span>Jobs</span></a>
+        <a href="{{ url_for('gallery') }}">▧ <span>Gallery</span></a>
+    </nav>
+
+    <main class="container">
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            <div class="flash-stack">
+              {% for message in messages %}
+                <div class="flash">✦ {{ message }}</div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <aside class="comfy-queue" id="comfyQueue">
+        <div class="queue-head">
+            <div>
+                <h3>Job Queue</h3>
+                <span id="queueSub">Loading jobs...</span>
+            </div>
+
+            <div class="queue-head-actions">
+                <button type="button" class="queue-icon-btn danger-mini" onclick="interruptComfy()" title="Interrupt current job">■</button>
+                <button type="button" class="queue-icon-btn" onclick="toggleJobQueue()" title="Minimize queue">▱</button>
+            </div>
+        </div>
+
+        <div class="queue-tabs">
+            <button type="button" class="queue-tab active" data-filter="all" onclick="setQueueFilter('all')">All</button>
+            <button type="button" class="queue-tab" data-filter="active" onclick="setQueueFilter('active')">Active</button>
+            <button type="button" class="queue-tab" data-filter="completed" onclick="setQueueFilter('completed')">Completed</button>
+            <button type="button" class="queue-tab" data-filter="failed" onclick="setQueueFilter('failed')">Failed</button>
+        </div>
+
+        <div class="queue-tools">
+            <button type="button" class="queue-tool" onclick="refreshJobQueue()">☰ Refresh</button>
+            <a class="queue-tool" href="{{ url_for('jobs') }}">Open Jobs</a>
+        </div>
+
+        <div class="queue-list" id="queueList">
+            <div class="queue-empty">Loading...</div>
+        </div>
+    </aside>
+
+    <button class="queue-fab" id="queueFab" type="button" onclick="openJobQueue()">
+        ☷ <span id="queueFabCount">0</span>
+    </button>
+</div>
+
+<script>
+let currentQueueFilter = "all";
+let latestQueueJobs = [];
+
+function formatJobTime(ts) {
+    if (!ts) return "";
+    try {
+        const d = new Date(ts * 1000);
+        return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    } catch {
+        return "";
+    }
+}
+
+function queueStatusLabel(status) {
+    if (status === "active") return "Active";
+    if (status === "completed") return "Completed";
+    if (status === "failed") return "Failed";
+    return "Queued";
+}
+
+function queueStatusClass(status) {
+    if (status === "active") return "status-active";
+    if (status === "completed") return "status-completed";
+    if (status === "failed") return "status-failed";
+    return "status-queued";
+}
+
+function renderJobQueue() {
+    const list = document.getElementById("queueList");
+    if (!list) return;
+
+    let jobs = latestQueueJobs || [];
+
+    if (currentQueueFilter !== "all") {
+        jobs = jobs.filter(j => j.status === currentQueueFilter);
+    }
+
+    if (!jobs.length) {
+        list.innerHTML = `
+            <div class="queue-empty">
+                <div>☁</div>
+                <strong>No jobs here</strong>
+                <span>Queue a workflow and it will appear here.</span>
+            </div>
+        `;
+        return;
+    }
+
+    list.innerHTML = jobs.map(job => {
+        const thumb = job.thumb
+            ? `<img src="${job.thumb}" alt="">`
+            : `<div class="queue-thumb-placeholder">▧</div>`;
+
+        const outputs = job.outputs_count ? `${job.outputs_count} output${job.outputs_count === 1 ? "" : "s"}` : "No outputs yet";
+        const time = formatJobTime(job.created);
+
+        return `
+            <a class="queue-item" href="${job.detail_url}">
+                <div class="queue-thumb">${thumb}</div>
+                <div class="queue-item-main">
+                    <strong>${job.workflow || "Unknown workflow"}</strong>
+                    <span class="queue-id">${job.prompt_id || ""}</span>
+                    <div class="queue-meta">
+                        <span class="queue-status ${queueStatusClass(job.status)}">${queueStatusLabel(job.status)}</span>
+                        <span>${outputs}</span>
+                        <span>${time}</span>
+                    </div>
+                </div>
+            </a>
+        `;
+    }).join("");
+}
+
+async function refreshJobQueue() {
+    try {
+        const res = await fetch("/api/jobs-panel", { cache: "no-store" });
+        const data = await res.json();
+
+        latestQueueJobs = data.jobs || [];
+
+        const active = data.active_count || 0;
+        document.getElementById("queueTopCount").textContent = active;
+        document.getElementById("queueFabCount").textContent = active;
+
+        const sub = document.getElementById("queueSub");
+        if (sub) {
+            sub.textContent = `${active} active · ${latestQueueJobs.length} tracked`;
+        }
+
+        renderJobQueue();
+    } catch (err) {
+        const list = document.getElementById("queueList");
+        if (list) {
+            list.innerHTML = `<div class="queue-empty"><strong>Queue unavailable</strong><span>${err}</span></div>`;
+        }
+    }
+}
+
+function setQueueFilter(filter) {
+    currentQueueFilter = filter;
+    document.querySelectorAll(".queue-tab").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.filter === filter);
+    });
+    renderJobQueue();
+}
+
+function toggleJobQueue() {
+    const panel = document.getElementById("comfyQueue");
+    const fab = document.getElementById("queueFab");
+    const collapsed = panel.classList.toggle("is-collapsed");
+    fab.classList.toggle("show", collapsed);
+    localStorage.setItem("comfyQueueCollapsed", collapsed ? "1" : "0");
+}
+
+function openJobQueue() {
+    const panel = document.getElementById("comfyQueue");
+    const fab = document.getElementById("queueFab");
+    panel.classList.remove("is-collapsed");
+    fab.classList.remove("show");
+    localStorage.setItem("comfyQueueCollapsed", "0");
+    refreshJobQueue();
+}
+
+async function interruptComfy() {
+    try {
+        await fetch("/interrupt", { method: "POST" });
+        setTimeout(refreshJobQueue, 600);
+    } catch {}
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const collapsed = localStorage.getItem("comfyQueueCollapsed") === "1";
+    if (collapsed) {
+        document.getElementById("comfyQueue").classList.add("is-collapsed");
+        document.getElementById("queueFab").classList.add("show");
+    }
+
+    refreshJobQueue();
+    setInterval(refreshJobQueue, 6000);
+});
+</script>
+</body>
+</html>

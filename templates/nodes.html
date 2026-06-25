@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Advanced Editor</span>
+            <h2>{{ name }}</h2>
+            <p class="muted">Show useful inputs on the workflow page, or keep them here for advanced editing.</p>
+        </div>
+    </div>
+
+    <div class="runner-actions">
+        <a class="secondary-btn compact" href="{{ url_for('workflow_run_page', name=name) }}">Back to Runner</a>
+        <a class="ghost-btn compact" href="{{ url_for('workflows') }}">Workflows</a>
+    </div>
+</section>
+
+<input class="search" id="nodeSearch" placeholder="Search node id, class, input name, value..." oninput="filterNodes()">
+
+<form id="nodesEditForm" method="post">
+    <div class="controls-stack">
+    {% for node in nodes %}
+        <section class="advanced-node" data-search="{{ node.search_blob | e }}">
+            <details>
+                <summary>
+                    <div>
+                        <strong>Node {{ node.node_id }}</strong>
+                        <span>{{ node.class_type }}</span>
+                    </div>
+                    <span class="summary-arrow">⌄</span>
+                </summary>
+
+                {% if node.editable %}
+                    {% for item in node.editable %}
+                        <div class="advanced-input-row">
+                            <label class="advanced-input">
+                                <span>
+                                    {{ item.key }} · {{ item.value_type }}
+                                    {% if item.is_shown %}
+                                        · shown on workflow page
+                                    {% elif item.is_hidden %}
+                                        · advanced only
+                                    {% elif item.auto_detected %}
+                                        · auto detected
+                                    {% endif %}
+                                </span>
+                                <textarea name="value__{{ node.node_id }}__{{ item.key }}" rows="2">{{ item.value }}</textarea>
+                            </label>
+
+                            <div class="advanced-actions">
+                                <button
+                                    class="secondary-btn compact"
+                                    type="submit"
+                                    formnovalidate
+                                    formaction="{{ url_for('show_control', name=name, node_id=node.node_id, input_key=item.key) }}"
+                                    formmethod="post">
+                                    Show on Workflow
+                                </button>
+
+                                <button
+                                    class="ghost-btn compact"
+                                    type="submit"
+                                    formnovalidate
+                                    formaction="{{ url_for('hide_control', name=name, node_id=node.node_id, input_key=item.key) }}"
+                                    formmethod="post">
+                                    Advanced Only
+                                </button>
+                            </div>
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <p class="muted">No primitive editable inputs.</p>
+                {% endif %}
+
+                {% if node.linked %}
+                    <div class="linked">
+                        <h4>Linked / complex inputs</h4>
+                        {% for item in node.linked %}
+                            <pre>{{ item.key }}: {{ item.value | tojson }}</pre>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </details>
+        </section>
+    {% endfor %}
+    </div>
+
+    <div class="sticky-run">
+        <button class="run-btn" type="submit">Save Node Edits</button>
+    </div>
+</form>
+
+<script>
+function filterNodes() {
+    const q = document.getElementById("nodeSearch").value.toLowerCase();
+    document.querySelectorAll(".advanced-node").forEach(card => {
+        const text = card.dataset.search.toLowerCase();
+        card.style.display = text.includes(q) ? "block" : "none";
+    });
+}
+</script>
+
+{% endblock %}

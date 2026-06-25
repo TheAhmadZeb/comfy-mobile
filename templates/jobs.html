@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Queue</span>
+            <h2>Jobs</h2>
+        </div>
+        <div class="count-pill">{{ jobs|length }} tracked</div>
+    </div>
+
+    {% if jobs %}
+        <div class="job-list">
+        {% for job in jobs %}
+            <a class="node-list-item" href="{{ url_for('job_detail', prompt_id=job.prompt_id) }}">
+                <div class="item-icon">☷</div>
+                <div class="item-main">
+                    <strong>{{ job.workflow }}</strong>
+                    <span>{{ job.prompt_id }}</span>
+                </div>
+                <div class="item-chevron">›</div>
+            </a>
+        {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <div>☷</div>
+            <strong>No jobs queued yet</strong>
+            <p>Run a workflow and it will appear here.</p>
+        </div>
+    {% endif %}
+</section>
+
+{% endblock %}

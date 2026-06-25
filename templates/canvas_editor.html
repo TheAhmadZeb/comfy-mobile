@@ -1,0 +1,479 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Canvas Editor</span>
+            <h2>{{ name }}</h2>
+            <p class="muted">Position elements on the image canvas. Drag to move, drag corners to resize.</p>
+        </div>
+        <div class="runner-actions">
+            <a class="secondary-btn compact" href="{{ url_for('workflow_run_page', name=name) }}">← Back to Runner</a>
+        </div>
+    </div>
+</section>
+
+<div class="canvas-editor-layout">
+    <!-- Toolbar -->
+    <div class="canvas-toolbar">
+        <button class="secondary-btn compact" onclick="addElement('obj')">+ Object</button>
+        <button class="secondary-btn compact" onclick="addElement('text')">+ Text</button>
+        <button class="danger-btn compact" onclick="deleteSelected()">× Delete Selected</button>
+        <span class="canvas-hint" id="elementCount">0 elements</span>
+    </div>
+
+    <!-- Canvas -->
+    <div class="canvas-wrapper">
+        <div class="canvas" id="canvasArea" style="aspect-ratio: 3/4;">
+            <div class="canvas-grid-bg"></div>
+            <div class="canvas-elements" id="canvasElements"></div>
+
+            <!-- Selection box / resize handles -->
+            <div class="selection-box" id="selectionBox" style="display:none;">
+                <div class="resize-handle nw" data-dir="nw"></div>
+                <div class="resize-handle ne" data-dir="ne"></div>
+                <div class="resize-handle sw" data-dir="sw"></div>
+                <div class="resize-handle se" data-dir="se"></div>
+            </div>
+        </div>
+        <div class="canvas-aspect-info">3:4 — coordinates are normalised (0–1)</div>
+    </div>
+
+    <!-- Element Inspector -->
+    <div class="inspector" id="inspector" style="display:none;">
+        <div class="inspector-head">
+            <strong>Element Inspector</strong>
+            <span class="muted" id="inspectorType">obj</span>
+        </div>
+
+        <label class="inspector-field">
+            <span>Description</span>
+            <textarea id="inspectorDesc" rows="3" placeholder="Describe what this element is..."></textarea>
+        </label>
+
+        <label class="inspector-field">
+            <span>Text (for text elements)</span>
+            <input id="inspectorText" type="text" placeholder="Text content...">
+        </label>
+
+        <div class="inspector-row">
+            <label class="inspector-field half">
+                <span>X</span>
+                <input id="inspectorX" type="number" step="0.001" min="0" max="1">
+            </label>
+            <label class="inspector-field half">
+                <span>Y</span>
+                <input id="inspectorY" type="number" step="0.001" min="0" max="1">
+            </label>
+        </div>
+
+        <div class="inspector-row">
+            <label class="inspector-field half">
+                <span>Width</span>
+                <input id="inspectorW" type="number" step="0.001" min="0" max="1">
+            </label>
+            <label class="inspector-field half">
+                <span>Height</span>
+                <input id="inspectorH" type="number" step="0.001" min="0" max="1">
+            </label>
+        </div>
+
+        <button class="secondary-btn compact full" onclick="updateSelectedFromInspector()">Update Element</button>
+    </div>
+</div>
+
+<!-- Save bar -->
+<form id="canvasSaveForm" action="{{ url_for('canvas_editor', name=name) }}" method="post" class="sticky-run">
+    <input type="hidden" id="elementsDataInput" name="elements_data">
+    <div class="save-bar-inner">
+        <span class="muted" id="saveStatus">Ready</span>
+        <button class="run-btn" type="submit">💾 Save to Workflow</button>
+    </div>
+</form>
+
+<script>
+// ─── State ──────────────────────────────────────────────────────────
+let elements = [];
+let selectedId = null;
+let isDragging = false;
+let isResizing = false;
+let dragTarget = null;
+let resizeDir = null;
+let dragStartX = 0, dragStartY = 0;
+let elStartX = 0, elStartY = 0, elStartW = 0, elStartH = 0;
+let idCounter = 0;
+
+const ELEMENT_COLORS = [
+    '#4f8cff', '#9b5cff', '#ff4d5e', '#ffca4d',
+    '#35d07f', '#ff7b4d', '#4dd9ff', '#ff6b9d'
+];
+
+// ─── Init ───────────────────────────────────────────────────────────
+function init(data) {
+    elements = (data || []).map((el, i) => ({
+        id: `el_${++idCounter}`,
+        ...el
+    }));
+    renderCanvas();
+    updateCount();
+}
+
+// ─── Rendering ──────────────────────────────────────────────────────
+function renderCanvas() {
+    const container = document.getElementById('canvasElements');
+    container.innerHTML = '';
+
+    elements.forEach(el => {
+        const div = document.createElement('div');
+        div.className = 'canvas-element' + (el.id === selectedId ? ' selected' : '');
+        div.dataset.id = el.id;
+        div.style.left = (el.x * 100) + '%';
+        div.style.top = (el.y * 100) + '%';
+        div.style.width = (el.w * 100) + '%';
+        div.style.height = (el.h * 100) + '%';
+
+        const color = ELEMENT_COLORS[parseInt(el.id.replace('el_','')) % ELEMENT_COLORS.length];
+
+        // Element body
+        const body = document.createElement('div');
+        body.className = 'elem-body';
+        body.style.borderColor = color;
+        body.style.background = color + '22';
+
+        const label = document.createElement('div');
+        label.className = 'elem-label';
+        label.textContent = el.type === 'text' ? (el.text || 'text') : (el.desc?.slice(0, 30) || 'object');
+        body.appendChild(label);
+
+        const typeTag = document.createElement('div');
+        typeTag.className = 'elem-type-tag';
+        typeTag.textContent = el.type;
+        typeTag.style.background = color;
+        body.appendChild(typeTag);
+
+        div.appendChild(body);
+        container.appendChild(div);
+
+        // Events
+        div.addEventListener('mousedown', (e) => onElementDown(e, el.id));
+        div.addEventListener('touchstart', (e) => onTouchStart(e, el.id), {passive: false});
+    });
+}
+
+// ─── Selection ──────────────────────────────────────────────────────
+function selectElement(id) {
+    selectedId = id;
+    document.querySelectorAll('.canvas-element').forEach(el => {
+        el.classList.toggle('selected', el.dataset.id === id);
+    });
+
+    const el = elements.find(e => e.id === id);
+    if (el) {
+        const sel = document.getElementById('selectionBox');
+        sel.style.display = 'block';
+        sel.style.left = (el.x * 100) + '%';
+        sel.style.top = (el.y * 100) + '%';
+        sel.style.width = (el.w * 100) + '%';
+        sel.style.height = (el.h * 100) + '%';
+
+        // Show inspector
+        document.getElementById('inspector').style.display = 'block';
+        document.getElementById('inspectorType').textContent = el.type;
+        document.getElementById('inspectorDesc').value = el.desc || '';
+        document.getElementById('inspectorText').value = el.text || '';
+        document.getElementById('inspectorX').value = +(el.x).toFixed(3);
+        document.getElementById('inspectorY').value = +(el.y).toFixed(3);
+        document.getElementById('inspectorW').value = +(el.w).toFixed(3);
+        document.getElementById('inspectorH').value = +(el.h).toFixed(3);
+    }
+}
+
+function deselectAll() {
+    selectedId = null;
+    document.querySelectorAll('.canvas-element').forEach(el => el.classList.remove('selected'));
+    document.getElementById('selectionBox').style.display = 'none';
+    document.getElementById('inspector').style.display = 'none';
+}
+
+// ─── Drag (Mouse) ──────────────────────────────────────────────────
+function onElementDown(e, id) {
+    if (e.target.closest('.resize-handle')) return;
+    e.preventDefault();
+    selectElement(id);
+
+    const canvas = document.getElementById('canvasArea');
+    const rect = canvas.getBoundingClientRect();
+    const el = elements.find(el => el.id === id);
+    if (!el) return;
+
+    isDragging = true;
+    dragTarget = id;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    elStartX = el.x;
+    elStartY = el.y;
+
+    document.addEventListener('mousemove', onDragMove);
+    document.addEventListener('mouseup', onDragEnd);
+}
+
+function onDragMove(e) {
+    if (!isDragging || !dragTarget) return;
+    const canvas = document.getElementById('canvasArea');
+    const rect = canvas.getBoundingClientRect();
+    const el = elements.find(el => el.id === dragTarget);
+    if (!el) return;
+
+    const dx = (e.clientX - dragStartX) / rect.width;
+    const dy = (e.clientY - dragStartY) / rect.height;
+
+    el.x = Math.max(0, Math.min(1 - el.w, elStartX + dx));
+    el.y = Math.max(0, Math.min(1 - el.h, elStartY + dy));
+
+    renderCanvas();
+    selectElement(dragTarget);
+}
+
+function onDragEnd() {
+    isDragging = false;
+    dragTarget = null;
+    document.removeEventListener('mousemove', onDragMove);
+    document.removeEventListener('mouseup', onDragEnd);
+    updateSaveStatus();
+}
+
+// ─── Drag (Touch) ──────────────────────────────────────────────────
+function onTouchStart(e, id) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    selectElement(id);
+
+    const canvas = document.getElementById('canvasArea');
+    const rect = canvas.getBoundingClientRect();
+    const el = elements.find(el => el.id === id);
+    if (!el) return;
+
+    isDragging = true;
+    dragTarget = id;
+    dragStartX = touch.clientX;
+    dragStartY = touch.clientY;
+    elStartX = el.x;
+    elStartY = el.y;
+
+    document.addEventListener('touchmove', onTouchMove, {passive: false});
+    document.addEventListener('touchend', onTouchEnd);
+}
+
+function onTouchMove(e) {
+    e.preventDefault();
+    if (!isDragging || !dragTarget) return;
+    const touch = e.touches[0];
+    const canvas = document.getElementById('canvasArea');
+    const rect = canvas.getBoundingClientRect();
+    const el = elements.find(el => el.id === dragTarget);
+    if (!el) return;
+
+    const dx = (touch.clientX - dragStartX) / rect.width;
+    const dy = (touch.clientY - dragStartY) / rect.height;
+
+    el.x = Math.max(0, Math.min(1 - el.w, elStartX + dx));
+    el.y = Math.max(0, Math.min(1 - el.h, elStartY + dy));
+
+    renderCanvas();
+    selectElement(dragTarget);
+}
+
+function onTouchEnd() {
+    isDragging = false;
+    dragTarget = null;
+    document.removeEventListener('touchmove', onTouchMove);
+    document.removeEventListener('touchend', onTouchEnd);
+    updateSaveStatus();
+}
+
+// ─── Resize (via selection box handles) ────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.resize-handle').forEach(h => {
+        h.addEventListener('mousedown', onResizeStart);
+    });
+});
+
+function onResizeStart(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!selectedId) return;
+
+    const el = elements.find(el => el.id === selectedId);
+    if (!el) return;
+
+    isResizing = true;
+    resizeDir = e.target.dataset.dir;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    elStartX = el.x;
+    elStartY = el.y;
+    elStartW = el.w;
+    elStartH = el.h;
+
+    document.addEventListener('mousemove', onResizeMove);
+    document.addEventListener('mouseup', onResizeEnd);
+}
+
+function onResizeMove(e) {
+    if (!isResizing || !selectedId) return;
+    const canvas = document.getElementById('canvasArea');
+    const rect = canvas.getBoundingClientRect();
+    const el = elements.find(el => el.id === selectedId);
+    if (!el) return;
+
+    const dx = (e.clientX - dragStartX) / rect.width;
+    const dy = (e.clientY - dragStartY) / rect.height;
+
+    const dir = resizeDir;
+    if (dir.includes('e')) {
+        el.w = Math.max(0.02, Math.min(1 - el.x, elStartW + dx));
+    }
+    if (dir.includes('w')) {
+        const newW = Math.max(0.02, elStartW - dx);
+        el.x = Math.max(0, elStartX + elStartW - newW);
+        el.w = newW;
+    }
+    if (dir.includes('s')) {
+        el.h = Math.max(0.02, Math.min(1 - el.y, elStartH + dy));
+    }
+    if (dir.includes('n')) {
+        const newH = Math.max(0.02, elStartH - dy);
+        el.y = Math.max(0, elStartY + elStartH - newH);
+        el.h = newH;
+    }
+
+    renderCanvas();
+    selectElement(selectedId);
+}
+
+function onResizeEnd() {
+    isResizing = false;
+    resizeDir = null;
+    document.removeEventListener('mousemove', onResizeMove);
+    document.removeEventListener('mouseup', onResizeEnd);
+    updateSaveStatus();
+}
+
+// ─── Add / Delete ──────────────────────────────────────────────────
+function addElement(type) {
+    const w = type === 'text' ? 0.25 : 0.2;
+    const h = type === 'text' ? 0.08 : 0.15;
+
+    const el = {
+        id: `el_${++idCounter}`,
+        x: Math.random() * (1 - w),
+        y: Math.random() * (1 - h),
+        w: w,
+        h: h,
+        type: type,
+        text: type === 'text' ? 'Text' : '',
+        desc: type === 'obj' ? 'New object' : '',
+        palette: []
+    };
+    elements.push(el);
+    renderCanvas();
+    selectElement(el.id);
+    updateCount();
+    updateSaveStatus();
+}
+
+function deleteSelected() {
+    if (!selectedId) return;
+    elements = elements.filter(el => el.id !== selectedId);
+    selectedId = null;
+    renderCanvas();
+    document.getElementById('selectionBox').style.display = 'none';
+    document.getElementById('inspector').style.display = 'none';
+    updateCount();
+    updateSaveStatus();
+}
+
+// ─── Inspector ─────────────────────────────────────────────────────
+function updateSelectedFromInspector() {
+    if (!selectedId) return;
+    const el = elements.find(e => e.id === selectedId);
+    if (!el) return;
+
+    el.desc = document.getElementById('inspectorDesc').value;
+    el.text = document.getElementById('inspectorText').value;
+    el.x = Math.max(0, Math.min(1, parseFloat(document.getElementById('inspectorX').value) || 0));
+    el.y = Math.max(0, Math.min(1, parseFloat(document.getElementById('inspectorY').value) || 0));
+    el.w = Math.max(0.02, Math.min(1, parseFloat(document.getElementById('inspectorW').value) || 0.1));
+    el.h = Math.max(0.02, Math.min(1, parseFloat(document.getElementById('inspectorH').value) || 0.1));
+
+    renderCanvas();
+    selectElement(selectedId);
+    updateSaveStatus();
+}
+
+// ─── Canvas click to deselect ──────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('canvasArea').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget || e.target.closest('.canvas-grid-bg')) {
+            deselectAll();
+        }
+    });
+});
+
+// ─── Serialize & Save ──────────────────────────────────────────────
+function serialize() {
+    return elements.map(el => ({
+        x: +(el.x).toFixed(4),
+        y: +(el.y).toFixed(4),
+        w: +(el.w).toFixed(4),
+        h: +(el.h).toFixed(4),
+        type: el.type,
+        text: el.text || '',
+        desc: el.desc || '',
+        palette: el.palette || []
+    }));
+}
+
+function updateSaveStatus() {
+    document.getElementById('saveStatus').textContent = 'Unsaved changes • ' + elements.length + ' elements';
+}
+
+// ─── Form submit ───────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('canvasSaveForm').addEventListener('submit', (e) => {
+        document.getElementById('elementsDataInput').value = JSON.stringify(serialize());
+    });
+});
+
+// ─── Load existing data ────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const raw = {{ elements_data | tojson }};
+        const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        init(data || []);
+    } catch(e) {
+        console.warn('Failed to parse elements_data, starting empty', e);
+        init([]);
+    }
+});
+
+// ─── Keyboard shortcuts ────────────────────────────────────────────
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedId && !e.target.closest('input,textarea')) {
+            e.preventDefault();
+            deleteSelected();
+        }
+    }
+    if (e.key === 'Escape') {
+        deselectAll();
+    }
+});
+
+function updateCount() {
+    document.getElementById('elementCount').textContent = elements.length + ' elements';
+}
+</script>
+
+{% endblock %}

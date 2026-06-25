@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel upload-panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">API JSON</span>
+            <h2>Upload Workflow</h2>
+        </div>
+    </div>
+
+    <p class="muted">Use ComfyUI’s <strong>Export API</strong> workflow format for best results.</p>
+
+    <form class="upload-form" action="{{ url_for('upload_workflow') }}" method="post" enctype="multipart/form-data">
+        <label class="file-drop">
+            <input type="file" name="workflow" accept=".json,application/json" required>
+            <span class="file-icon">⇧</span>
+            <strong>Choose API workflow JSON</strong>
+            <small>Tap to select a .json file</small>
+        </label>
+
+        <button class="primary-btn full" type="submit">Upload Workflow</button>
+    </form>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Library</span>
+            <h2>Saved Workflows</h2>
+        </div>
+        <div class="count-pill">{{ workflows|length }} saved</div>
+    </div>
+
+    {% if workflows %}
+        <div class="workflow-list">
+        {% for wf in workflows %}
+            <article class="workflow-card">
+                <a class="workflow-main" href="{{ url_for('workflow_run_page', name=wf) }}">
+                    <div class="workflow-icon">▦</div>
+                    <div>
+                        <strong>{{ wf }}</strong>
+                        <span>Open runner</span>
+                    </div>
+                </a>
+
+                <div class="workflow-actions">
+                    <a class="secondary-btn compact" href="{{ url_for('nodes', name=wf) }}">Nodes</a>
+
+                    <form action="{{ url_for('delete_workflow', name=wf) }}" method="post" onsubmit="return confirm('Delete workflow?')">
+                        <button class="danger-btn compact" type="submit">Delete</button>
+                    </form>
+                </div>
+            </article>
+        {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <div>▦</div>
+            <strong>No workflows uploaded</strong>
+            <p>Export an API workflow from ComfyUI and upload it here.</p>
+        </div>
+    {% endif %}
+</section>
+
+{% endblock %}

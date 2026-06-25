@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Outputs</span>
+            <h2>Gallery</h2>
+        </div>
+        <div class="count-pill">{{ outputs|length }} files</div>
+    </div>
+
+    {% if outputs %}
+        <div class="gallery">
+            {% for out in outputs %}
+                <a class="gallery-tile" href="{{ out.url }}" target="_blank">
+                    <img src="{{ out.url }}" alt="{{ out.filename }}">
+                    <span>{{ out.filename }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <div>▧</div>
+            <strong>No recent outputs</strong>
+            <p>Queued workflow results will appear here.</p>
+        </div>
+    {% endif %}
+</section>
+
+{% endblock %}

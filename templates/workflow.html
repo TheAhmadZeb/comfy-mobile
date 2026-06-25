@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel runner-head">
+    <div>
+        <span class="eyebrow">Runner</span>
+        <h2>{{ name }}</h2>
+        <p class="muted">This page is for the controls you use often. Move clutter to Advanced Nodes.</p>
+    </div>
+
+    <div class="runner-actions">
+        {% if has_ideogram_canvas %}
+        <a class="primary-btn compact" href="{{ url_for('canvas_editor', name=name) }}">🎨 Canvas Editor</a>
+        {% endif %}
+        <a class="secondary-btn compact" href="{{ url_for('nodes', name=name) }}">Advanced Nodes</a>
+        <a class="ghost-btn compact" href="{{ url_for('workflows') }}">Back</a>
+    </div>
+</section>
+
+<form id="workflowRunForm" action="{{ url_for('run_workflow', name=name) }}" method="post" enctype="multipart/form-data">
+    {% if controls %}
+        <div class="controls-stack">
+        {% for c in controls %}
+            <section class="control-node">
+                <div class="control-head">
+                    <div>
+                        <strong>{{ c.key }}</strong>
+                        <span>{{ c.class_type }} · Node {{ c.node_id }} · {{ c.value_type }}</span>
+                    </div>
+                    <div class="node-badge">#{{ c.node_id }}</div>
+                </div>
+
+                {% if c.is_long_text %}
+                    <textarea name="value__{{ c.node_id }}__{{ c.key }}" rows="7">{{ c.value }}</textarea>
+                {% elif c.value_type == "bool" %}
+                    <select name="value__{{ c.node_id }}__{{ c.key }}">
+                        <option value="true" {% if c.value %}selected{% endif %}>true</option>
+                        <option value="false" {% if not c.value %}selected{% endif %}>false</option>
+                    </select>
+                {% else %}
+                    <input name="value__{{ c.node_id }}__{{ c.key }}" value="{{ c.value }}">
+                {% endif %}
+
+                {% if c.is_image %}
+                    <label class="inline-upload">
+                        <span>Optional image upload for this input</span>
+                        <input type="file" name="file__{{ c.node_id }}__{{ c.key }}" accept="image/*">
+                    </label>
+                {% endif %}
+
+                <div class="control-actions">
+                    <button
+                        class="ghost-btn compact"
+                        type="submit"
+                        formnovalidate
+                        formaction="{{ url_for('hide_control', name=name, node_id=c.node_id, input_key=c.key) }}"
+                        formmethod="post">
+                        Move to Advanced
+                    </button>
+                </div>
+            </section>
+        {% endfor %}
+        </div>
+    {% else %}
+        <section class="panel">
+            <div class="empty-state">
+                <div>⌁</div>
+                <strong>No controls on workflow page</strong>
+                <p>Open Advanced Nodes and press “Show on Workflow” on the inputs you want here.</p>
+            </div>
+        </section>
+    {% endif %}
+
+    <div class="sticky-run">
+        <button class="run-btn" type="submit">⚡ Queue Workflow</button>
+    </div>
+</form>
+
+{% endblock %}

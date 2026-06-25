@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Job Detail</span>
+            <h2>Prompt</h2>
+        </div>
+        <a class="secondary-btn compact" href="{{ url_for('jobs') }}">Back</a>
+    </div>
+
+    <div class="backend-line">
+        <span>Prompt ID</span>
+        <code>{{ prompt_id }}</code>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <div>
+            <span class="eyebrow">Result</span>
+            <h2>Outputs</h2>
+        </div>
+    </div>
+
+    {% if outputs %}
+        <div class="gallery">
+            {% for out in outputs %}
+                <a class="gallery-tile" href="{{ out.url }}" target="_blank">
+                    <img src="{{ out.url }}" alt="{{ out.filename }}">
+                    <span>{{ out.filename }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <div>▧</div>
+            <strong>No outputs yet</strong>
+            <p>Refresh after the job completes.</p>
+        </div>
+    {% endif %}
+</section>
+
+<section class="panel">
+    <details>
+        <summary class="raw-summary">
+            <div>
+                <strong>Raw History</strong>
+                <span>Developer output from ComfyUI</span>
+            </div>
+            <span class="summary-arrow">⌄</span>
+        </summary>
+        <pre class="mini">{{ history | tojson(indent=2) }}</pre>
+    </details>
+</section>
+
+{% endblock %}
